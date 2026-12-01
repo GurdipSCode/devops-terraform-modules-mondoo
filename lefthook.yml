@@ -1,42 +1,106 @@
-# EXAMPLE USAGE:
-#
-#   Refer for explanation to following link:
-#   https://lefthook.dev/configuration/
-#
-# pre-push:
-#   jobs:
-#     - name: packages audit
-#       tags:
-#         - frontend
-#         - security
-#       run: yarn audit
-#
-#     - name: gems audit
-#       tags:
-#         - backend
-#         - security
-#       run: bundle audit
-#
-# pre-commit:
-#   parallel: true
-#   jobs:
-#     - run: yarn eslint {staged_files}
-#       glob: "*.{js,ts,jsx,tsx}"
-#
-#     - name: rubocop
-#       glob: "*.rb"
-#       exclude:
-#         - config/application.rb
-#         - config/routes.rb
-#       run: bundle exec rubocop --force-exclusion {all_files}
-#
-#     - name: govet
-#       files: git ls-files -m
-#       glob: "*.go"
-#       run: go vet {files}
-#
-#     - script: "hello.js"
-#       runner: node
-#
-#     - script: "hello.go"
-#       runner: go run
+# =============================================================
+# Lefthook - Terraform Module Repository
+# =============================================================
+
+min_version: "1.10.0"
+
+# =============================================================
+# Pre-commit hooks
+# =============================================================
+
+pre-commit:
+  parallel: true
+
+  commands:
+
+    terraform-fmt:
+      glob: "**/*.tf"
+      run: terraform fmt -check -diff -recursive
+
+    terraform-test-fmt:
+      glob: "**/*.tftest.hcl"
+      run: terraform fmt -check -diff -recursive
+
+    trailing-whitespace:
+      run: git diff --cached --check
+
+    tflint:
+      glob: "**/*.tf"
+      run: tflint --recursive
+
+    gitguardian:
+      run: ggshield secret scan pre-commit
+
+    yaml-lint:
+      glob: "*.{yml,yaml}"
+      run: yamllint {staged_files}
+
+    markdown-lint:
+      glob: "*.md"
+      run: markdownlint-cli2 {staged_files}
+
+    shellcheck:
+      glob: "*.sh"
+      run: shellcheck {staged_files}
+
+    terraform-docs:
+      glob: "**/*.tf"
+      run: terraform-docs markdown table --output-check .
+
+# =============================================================
+# Commit message validation
+# =============================================================
+
+commit-msg:
+  commands:
+
+    conventional-commit:
+      run: npx --no-install commitlint --edit {1}
+
+# =============================================================
+# Pre-push hooks
+# =============================================================
+
+pre-push:
+  parallel: true
+
+  commands:
+
+    terraform-validate:
+      run: |
+        terraform init -backend=false -input=false
+        terraform validate
+
+    terraform-fmt:
+      run: terraform fmt -check -diff -recursive
+
+    tflint:
+      run: tflint --recursive
+
+    gitguardian:
+      run: ggshield secret scan pre-push
+
+    checkov:
+      run: |
+        checkov \
+          --directory . \
+          --framework terraform
+
+    trivy:
+      run: |
+        trivy config \
+          --severity HIGH,CRITICAL \
+          --exit-code 1 \
+          .
+
+    semgrep:
+      run: semgrep scan --config auto --error .
+
+    terraform-docs:
+      run: terraform-docs markdown table --output-check .
+
+    opa-test:
+      run: |
+        if [ -d policies/opa ]; then
+          opa test policies/opa --verbose
+        fi
